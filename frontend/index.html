@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SymPy Equation GUI</title>
+    <link rel="stylesheet" href="styles.css">
+    <!-- MathJax for LaTeX rendering -->
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>SymPy Equation GUI</h1>
+            <p>Build mathematical equations with drag-and-drop</p>
+        </header>
+
+        <div class="main-content">
+            <!-- Symbol Palette -->
+            <div class="palette-section">
+                <h2>Symbol Palette</h2>
+                <div id="symbol-palette" class="symbol-palette">
+                    <!-- Categories will be populated by JavaScript -->
+                    <div class="palette-category">
+                        <h3>Numbers & Variables</h3>
+                        <div class="palette-symbols" id="numbers-vars">
+                            <!-- Numbers and variables will be added here -->
+                        </div>
+                    </div>
+
+                    <div class="palette-category">
+                        <h3>Operators</h3>
+                        <div class="palette-symbols" id="operators">
+                            <!-- Operators will be added here -->
+                        </div>
+                    </div>
+
+                    <div class="palette-category">
+                        <h3>Functions</h3>
+                        <div class="palette-symbols" id="functions">
+                            <!-- Functions will be added here -->
+                        </div>
+                    </div>
+
+                    <div class="palette-category">
+                        <h3>Brackets</h3>
+                        <div class="palette-symbols" id="brackets">
+                            <!-- Brackets will be added here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Equation Canvas -->
+            <div class="canvas-section">
+                <h2>Equation Canvas</h2>
+                <div class="canvas-toolbar">
+                    <button id="clear-canvas" class="btn">Clear</button>
+                    <button id="undo" class="btn">Undo</button>
+                    <button id="redo" class="btn">Redo</button>
+                    <button id="evaluate" class="btn btn-primary">Evaluate</button>
+                    <button id="simplify" class="btn">Simplify</button>
+                </div>
+                <div id="equation-canvas" class="equation-canvas">
+                    <!-- Equation will be rendered here -->
+                    <div id="equation-display" class="equation-display">
+                        <!-- LaTeX equation will be displayed here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Panel -->
+            <div class="results-section">
+                <h2>Results</h2>
+                <div id="results-panel" class="results-panel">
+                    <div class="result-item">
+                        <label>SymPy Code:</label>
+                        <pre id="sympy-code"></pre>
+                    </div>
+                    <div class="result-item">
+                        <label>Result:</label>
+                        <div id="evaluation-result"></div>
+                    </div>
+                    <div class="result-item">
+                        <label>Variables:</label>
+                        <div id="variables-list"></div>
+                    </div>
+                </div>
+
+                <!-- Variable Input -->
+                <div class="variable-input">
+                    <h3>Variable Values</h3>
+                    <div id="variable-inputs"></div>
+                    <button id="update-variables" class="btn">Update Values</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Function Manager Modal (hidden by default) -->
+        <div id="function-modal" class="modal">
+            <div class="modal-content">
+                <span class="close">&times;</span>
+                <h2>Define Function</h2>
+                <form id="function-form">
+                    <div class="form-group">
+                        <label for="function-name">Function Name:</label>
+                        <input type="text" id="function-name" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="function-args">Arguments (comma-separated):</label>
+                        <input type="text" id="function-args" placeholder="x, y, z">
+                    </div>
+                    <div class="form-group">
+                        <label>Function Expression:</label>
+                        <div id="function-canvas" class="function-canvas">
+                            <!-- Mini equation canvas for function definition -->
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Save Function</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript files -->
+    <script src="api.js"></script>
+    <script src="models.js"></script>
+    <script src="palette.js"></script>
+    <script src="canvas.js"></script>
+    <script src="dragdrop.js"></script>
+    <script src="renderer.js"></script>
+    <script src="functions.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
