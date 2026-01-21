@@ -7,12 +7,16 @@ class NodeType(str, Enum):
     SYMBOL = "symbol"
     OPERATOR = "operator"
     FUNCTION = "function"
+    GROUP = "group"
 
 
 class EquationNode(BaseModel):
     type: NodeType
     value: str
     children: Optional[List['EquationNode']] = None
+    isPlaceholder: Optional[bool] = False
+    placeholderId: Optional[str] = None
+    nodeId: Optional[str] = None
 
 
 class EquationRequest(BaseModel):
@@ -50,3 +54,4 @@ class EvaluationResult(BaseModel):
     result: Any
     latex_result: Optional[str] = None
     python_result: Optional[str] = None
+    variables: Optional[List[str]] = None

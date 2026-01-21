@@ -6,7 +6,17 @@
     <title>SymPy Equation GUI</title>
     <link rel="stylesheet" href="styles.css">
     <!-- MathJax for LaTeX rendering -->
-    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script>
+        window.MathJax = {
+            tex: {
+                inlineMath: [['\\(', '\\)']],
+                displayMath: [['\\[', '\\]']]
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
@@ -20,35 +30,9 @@
             <!-- Symbol Palette -->
             <div class="palette-section">
                 <h2>Symbol Palette</h2>
+                <p class="palette-hint">Drag symbols to the canvas →</p>
                 <div id="symbol-palette" class="symbol-palette">
                     <!-- Categories will be populated by JavaScript -->
-                    <div class="palette-category">
-                        <h3>Numbers & Variables</h3>
-                        <div class="palette-symbols" id="numbers-vars">
-                            <!-- Numbers and variables will be added here -->
-                        </div>
-                    </div>
-
-                    <div class="palette-category">
-                        <h3>Operators</h3>
-                        <div class="palette-symbols" id="operators">
-                            <!-- Operators will be added here -->
-                        </div>
-                    </div>
-
-                    <div class="palette-category">
-                        <h3>Functions</h3>
-                        <div class="palette-symbols" id="functions">
-                            <!-- Functions will be added here -->
-                        </div>
-                    </div>
-
-                    <div class="palette-category">
-                        <h3>Brackets</h3>
-                        <div class="palette-symbols" id="brackets">
-                            <!-- Brackets will be added here -->
-                        </div>
-                    </div>
                 </div>
             </div>
 
@@ -57,16 +41,28 @@
                 <h2>Equation Canvas</h2>
                 <div class="canvas-toolbar">
                     <button id="clear-canvas" class="btn">Clear</button>
-                    <button id="undo" class="btn">Undo</button>
-                    <button id="redo" class="btn">Redo</button>
+                    <button id="undo" class="btn" disabled>Undo</button>
+                    <button id="redo" class="btn" disabled>Redo</button>
                     <button id="evaluate" class="btn btn-primary">Evaluate</button>
                     <button id="simplify" class="btn">Simplify</button>
+                    <button id="generate-code" class="btn btn-code">Generate Code</button>
                 </div>
                 <div id="equation-canvas" class="equation-canvas">
                     <!-- Equation will be rendered here -->
                     <div id="equation-display" class="equation-display">
-                        <!-- LaTeX equation will be displayed here -->
+                        <span class="canvas-placeholder-text">Drop symbols here to build an equation</span>
                     </div>
+                </div>
+                <div class="canvas-help">
+                    <p><strong>How to build equations:</strong></p>
+                    <ul>
+                        <li>Drag <strong>123</strong> to type any number, or <strong>abc</strong> to type any variable</li>
+                        <li><strong>Hover over any block</strong> while dragging to target it (blue glow) → drop to apply</li>
+                        <li>Drag to an empty slot <strong>□</strong> to fill it directly</li>
+                        <li>Hover and click <strong>×</strong> to remove a block (keeps inner content)</li>
+                        <li><strong>Double-click</strong> any symbol to edit it</li>
+                        <li>Click <strong>Generate Code</strong> to export as Python file</li>
+                    </ul>
                 </div>
             </div>
 
@@ -75,7 +71,7 @@
                 <h2>Results</h2>
                 <div id="results-panel" class="results-panel">
                     <div class="result-item">
-                        <label>SymPy Code:</label>
+                        <label>Expression:</label>
                         <pre id="sympy-code"></pre>
                     </div>
                     <div class="result-item">
@@ -119,6 +115,21 @@
                     </div>
                     <button type="submit" class="btn btn-primary">Save Function</button>
                 </form>
+            </div>
+        </div>
+
+        <!-- Code Generation Modal -->
+        <div id="code-modal" class="modal">
+            <div class="modal-content code-modal-content">
+                <span class="close" id="code-modal-close">&times;</span>
+                <h2>Generated SymPy Code</h2>
+                <div class="code-preview-container">
+                    <pre id="code-preview" class="code-preview"></pre>
+                </div>
+                <div class="code-modal-actions">
+                    <button id="copy-code" class="btn">📋 Copy to Clipboard</button>
+                    <button id="download-code" class="btn btn-primary">⬇️ Download as .py</button>
+                </div>
             </div>
         </div>
     </div>

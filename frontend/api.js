@@ -7,6 +7,10 @@ const API_BASE_URL = 'http://localhost:8000';
 class ApiClient {
     constructor(baseUrl = API_BASE_URL) {
         this.baseUrl = baseUrl;
+        this.isConnected = false;
+        this.connectionRetries = 0;
+        this.maxRetries = 5;
+        this.retryDelay = 2000; // Start with 2 seconds
     }
 
     async makeRequest(endpoint, method = 'GET', data = null) {
@@ -29,6 +33,10 @@ class ApiClient {
             if (!response.ok) {
                 throw new Error(result.error || `HTTP ${response.status}: ${response.statusText}`);
             }
+
+            // Mark as connected on successful request
+            this.isConnected = true;
+            this.connectionRetries = 0;
 
             return result;
         } catch (error) {
@@ -55,10 +63,10 @@ class ApiClient {
     }
 
     // Function operations
-    async defineFunction(name, arguments, expression) {
+    async defineFunction(name, arguments_, expression) {
         return this.makeRequest('/api/functions/define', 'POST', {
             name,
-            arguments,
+            arguments: arguments_,
             expression
         });
     }
@@ -75,11 +83,67 @@ class ApiClient {
     async testConnection() {
         try {
             const response = await this.makeRequest('/');
-            return response.version === '1.0.0';
+            const connected = response.version === '1.0.0';
+            this.isConnected = connected;
+            return connected;
         } catch (error) {
             console.error('API connection test failed:', error);
+            this.isConnected = false;
             return false;
         }
+    }
+
+    /**
+     * Test connection with automatic retries
+     * @param {function} onSuccess - Callback when connection succeeds
+     * @param {function} onFail - Callback when all retries fail
+     * @param {function} onRetry - Callback for each retry attempt
+     */
+    async testConnectionWithRetry(onSuccess, onFail, onRetry) {
+        this.connectionRetries = 0;
+        
+        const attemptConnection = async () => {
+            this.connectionRetries++;
+            
+            try {
+                const connected = await this.testConnection();
+                
+                if (connected) {
+                    this.isConnected = true;
+                    if (onSuccess) onSuccess();
+                    return true;
+                } else {
+                    throw new Error('Connection test returned false');
+                }
+            } catch (error) {
+                if (this.connectionRetries < this.maxRetries) {
+                    // Calculate delay with exponential backoff
+                    const delay = this.retryDelay * Math.pow(1.5, this.connectionRetries - 1);
+                    
+                    if (onRetry) {
+                        onRetry(this.connectionRetries, this.maxRetries, delay);
+                    }
+                    
+                    // Wait and retry
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return attemptConnection();
+                } else {
+                    // All retries exhausted
+                    this.isConnected = false;
+                    if (onFail) onFail(error);
+                    return false;
+                }
+            }
+        };
+        
+        return attemptConnection();
+    }
+
+    /**
+     * Check if currently connected
+     */
+    getConnectionStatus() {
+        return this.isConnected;
     }
 }
 

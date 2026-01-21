@@ -66,7 +66,8 @@ class SympyEvaluator:
             return EvaluationResult(
                 result=result,
                 latex_result=latex_result,
-                python_result=str(expr)
+                python_result=str(expr),
+                variables=vars_found
             )
 
         except Exception as e:
@@ -100,7 +101,8 @@ class SympyEvaluator:
             return EvaluationResult(
                 result=str(simplified),
                 latex_result=latex_result,
-                python_result=str(simplified)
+                python_result=str(simplified),
+                variables=vars_found
             )
 
         except Exception as e:
@@ -131,7 +133,8 @@ class SympyEvaluator:
             return EvaluationResult(
                 result=str(expanded),
                 latex_result=latex_result,
-                python_result=str(expanded)
+                python_result=str(expanded),
+                variables=vars_found
             )
 
         except Exception as e:
@@ -162,7 +165,8 @@ class SympyEvaluator:
             return EvaluationResult(
                 result=str(factored),
                 latex_result=latex_result,
-                python_result=str(factored)
+                python_result=str(factored),
+                variables=vars_found
             )
 
         except Exception as e:

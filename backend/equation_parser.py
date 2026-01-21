@@ -28,10 +28,14 @@ class EquationParser:
             'csc': 'csc',
             'sec': 'sec',
             'cot': 'cot',
+            'asin': 'asin',
+            'acos': 'acos',
+            'atan': 'atan',
             'sqrt': 'sqrt',
             'exp': 'exp',
             'ln': 'log',
-            'log': 'log'
+            'log': 'log',
+            'abs': 'Abs'
         }
 
         self.constants = {
@@ -39,8 +43,22 @@ class EquationParser:
             'e': 'E'
         }
 
+    def has_placeholders(self, equation: EquationNode) -> bool:
+        """Check if equation contains any placeholders"""
+        if equation.isPlaceholder or equation.value in ['□', '?']:
+            return True
+        if equation.children:
+            for child in equation.children:
+                if self.has_placeholders(child):
+                    return True
+        return False
+
     def parse_equation(self, equation: EquationNode) -> Tuple[str, List[str]]:
         """Convert equation tree to SymPy code and extract variables"""
+        # Check for placeholders
+        if self.has_placeholders(equation):
+            raise ValueError("Equation contains unfilled placeholders. Please fill all placeholders (□) before evaluating.")
+        
         variables = set()
         code = self._parse_node(equation, variables)
         return code, sorted(list(variables))
@@ -50,8 +68,12 @@ class EquationParser:
         errors = []
 
         try:
+            # Check for placeholders
+            if self.has_placeholders(equation):
+                errors.append("Equation contains unfilled placeholders")
+
             # Check for basic structural validity
-            if equation.type not in [NodeType.SYMBOL, NodeType.OPERATOR, NodeType.FUNCTION]:
+            if equation.type not in [NodeType.SYMBOL, NodeType.OPERATOR, NodeType.FUNCTION, NodeType.GROUP]:
                 errors.append("Invalid node type")
 
             # Check operator nodes have correct number of children
@@ -72,6 +94,11 @@ class EquationParser:
                     # User-defined function - check function manager
                     pass  # Will be handled by function_manager
 
+            # Check group nodes have correct number of children
+            elif equation.type == NodeType.GROUP:
+                if len(equation.children or []) != 1:
+                    errors.append("Group must have exactly 1 child")
+
             # Recursively validate children
             if equation.children:
                 for child in equation.children:
@@ -85,19 +112,25 @@ class EquationParser:
 
     def _parse_node(self, node: EquationNode, variables: Set[str]) -> str:
         """Recursively parse equation node to SymPy code"""
+        # Check for placeholder
+        if node.isPlaceholder or node.value in ['□', '?']:
+            raise ValueError("Cannot parse placeholder node")
+            
         if node.type == NodeType.SYMBOL:
             return self._parse_symbol(node.value, variables)
         elif node.type == NodeType.OPERATOR:
             return self._parse_operator(node, variables)
         elif node.type == NodeType.FUNCTION:
             return self._parse_function(node, variables)
+        elif node.type == NodeType.GROUP:
+            return self._parse_group(node, variables)
         else:
             raise ValueError(f"Unknown node type: {node.type}")
 
     def _parse_symbol(self, value: str, variables: Set[str]) -> str:
         """Parse symbol node"""
         # Handle numbers
-        if re.match(r'^\d+(\.\d+)?$', value):
+        if re.match(r'^-?\d+(\.\d+)?$', value):
             return value
 
         # Handle constants
@@ -160,8 +193,21 @@ class EquationParser:
                 return f"sqrt({arg_code})"
             elif node.value in ['ln', 'log']:
                 return f"log({arg_code})"
+            elif node.value == 'abs':
+                return f"Abs({arg_code})"
+            elif node.value in ['asin', 'acos', 'atan']:
+                return f"{func_name}({arg_code})"
             else:
                 return f"{func_name}({arg_code})"
         else:
             # Assume user-defined function
             return f"{node.value}({arg_code})"
+
+    def _parse_group(self, node: EquationNode, variables: Set[str]) -> str:
+        """Parse group node (parentheses/brackets)"""
+        if not node.children or len(node.children) != 1:
+            raise ValueError("Group must have exactly one child")
+
+        # Groups are just for visual grouping, wrap content in parentheses
+        content_code = self._parse_node(node.children[0], variables)
+        return f"({content_code})"

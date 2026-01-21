@@ -8,6 +8,7 @@ class SymbolPalette {
         this.symbols = SYMBOL_DEFINITIONS;
         this.draggedElement = null;
         this.dragOffset = { x: 0, y: 0 };
+        this.quickVariables = new Set(); // Track quick-access variables
 
         this.init();
     }
@@ -15,6 +16,20 @@ class SymbolPalette {
     init() {
         this.render();
         this.attachEventListeners();
+        this.attachVariableListener();
+    }
+
+    /**
+     * Listen for variable additions from the canvas
+     */
+    attachVariableListener() {
+        document.addEventListener('variableAdded', (e) => {
+            const varName = e.detail.variable;
+            if (varName && !this.quickVariables.has(varName)) {
+                this.quickVariables.add(varName);
+                this.renderQuickVariables();
+            }
+        });
     }
 
     render() {
@@ -43,7 +58,115 @@ class SymbolPalette {
 
             categoryDiv.appendChild(symbolsDiv);
             this.container.appendChild(categoryDiv);
+
+            // Add quick variables section after the values category
+            if (categoryName === 'values') {
+                this.renderQuickVariablesSection(categoryDiv);
+            }
         });
+    }
+
+    /**
+     * Render the quick variables section within the variables category
+     */
+    renderQuickVariablesSection(parentDiv) {
+        // Create or update the quick variables container
+        let quickSection = parentDiv.querySelector('.quick-variables-section');
+        if (!quickSection) {
+            quickSection = document.createElement('div');
+            quickSection.className = 'quick-variables-section';
+            parentDiv.appendChild(quickSection);
+        }
+        
+        this.renderQuickVariablesContent(quickSection);
+    }
+
+    /**
+     * Update quick variables without full re-render
+     */
+    renderQuickVariables() {
+        const categories = this.container.querySelectorAll('.palette-category');
+        categories.forEach(cat => {
+            const title = cat.querySelector('h3');
+            if (title && title.textContent === 'Values') {
+                let quickSection = cat.querySelector('.quick-variables-section');
+                if (!quickSection) {
+                    quickSection = document.createElement('div');
+                    quickSection.className = 'quick-variables-section';
+                    cat.appendChild(quickSection);
+                }
+                this.renderQuickVariablesContent(quickSection);
+            }
+        });
+    }
+
+    /**
+     * Render the content of quick variables section
+     */
+    renderQuickVariablesContent(container) {
+        container.innerHTML = '';
+        
+        if (this.quickVariables.size === 0) {
+            return; // Don't show section if no quick variables
+        }
+
+        const sectionTitle = document.createElement('div');
+        sectionTitle.className = 'quick-variables-title';
+        sectionTitle.textContent = 'Quick Access';
+        container.appendChild(sectionTitle);
+
+        const symbolsDiv = document.createElement('div');
+        symbolsDiv.className = 'palette-symbols quick-variables-list';
+
+        this.quickVariables.forEach(varName => {
+            const varElement = this.createQuickVariableElement(varName);
+            symbolsDiv.appendChild(varElement);
+        });
+
+        container.appendChild(symbolsDiv);
+    }
+
+    /**
+     * Create a quick-access variable element with remove button
+     */
+    createQuickVariableElement(varName) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'quick-variable-wrapper';
+
+        const element = document.createElement('div');
+        element.className = 'symbol-item quick-variable-item';
+        element.textContent = varName;
+        element.title = `Quick access: ${varName}`;
+        element.draggable = true;
+
+        // Store symbol definition as data attribute
+        element.dataset.symbolType = 'symbol';
+        element.dataset.symbolValue = varName;
+        element.dataset.symbolCategory = 'variables';
+
+        wrapper.appendChild(element);
+
+        // Add remove button
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'quick-variable-remove';
+        removeBtn.innerHTML = '×';
+        removeBtn.title = 'Remove from quick access';
+        removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            this.removeQuickVariable(varName);
+        });
+        wrapper.appendChild(removeBtn);
+
+        return wrapper;
+    }
+
+    /**
+     * Remove a variable from quick access
+     */
+    removeQuickVariable(varName) {
+        this.quickVariables.delete(varName);
+        this.renderQuickVariables();
     }
 
     groupSymbolsByCategory() {
@@ -61,15 +184,13 @@ class SymbolPalette {
 
     formatCategoryName(category) {
         const names = {
-            'numbers': 'Numbers',
+            'values': 'Values',
             'constants': 'Constants',
-            'variables': 'Variables',
-            'arithmetic': 'Arithmetic',
-            'exponents': 'Exponents',
+            'operators': 'Operators',
             'comparison': 'Comparison',
             'trig': 'Trigonometry',
-            'algebraic': 'Algebraic',
-            'brackets': 'Brackets'
+            'functions': 'Functions',
+            'brackets': 'Grouping'
         };
         return names[category] || category.charAt(0).toUpperCase() + category.slice(1);
     }

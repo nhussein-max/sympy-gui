@@ -22,6 +22,9 @@ class DragDropManager {
         document.addEventListener('dragend', (e) => this.handleGlobalDragEnd(e));
         document.addEventListener('dragover', (e) => this.handleGlobalDragOver(e));
         document.addEventListener('drop', (e) => this.handleGlobalDrop(e));
+        
+        // Track mouse position for drag image
+        document.addEventListener('drag', (e) => this.handleDrag(e));
     }
 
     handleGlobalDragStart(e) {
@@ -30,7 +33,7 @@ class DragDropManager {
 
         // Create custom drag image for better visual feedback
         if (e.target.classList.contains('symbol-item')) {
-            this.createDragImage(e.target);
+            this.createDragImage(e.target, e);
         }
 
         // Add global dragging class
@@ -42,10 +45,7 @@ class DragDropManager {
         this.draggedElement = null;
 
         // Clean up drag image
-        if (this.dragImage && this.dragImage.parentNode) {
-            this.dragImage.parentNode.removeChild(this.dragImage);
-        }
-        this.dragImage = null;
+        this.removeDragImage();
 
         // Remove global dragging class
         document.body.classList.remove('dragging-active');
@@ -58,34 +58,66 @@ class DragDropManager {
         e.preventDefault(); // Allow drop
     }
 
-    handleGlobalDrop(e) {
-        e.preventDefault(); // Prevent default browser behavior
+    handleDrag(e) {
+        // Update drag image position
+        if (this.dragImage && e.clientX > 0 && e.clientY > 0) {
+            this.updateDragImagePosition(e);
+        }
     }
 
-    createDragImage(element) {
+    handleGlobalDrop(e) {
+        e.preventDefault(); // Prevent default browser behavior
+        this.removeDragImage();
+    }
+
+    createDragImage(element, event) {
+        // Remove any existing drag image
+        this.removeDragImage();
+        
         // Create a visual copy of the dragged element
         this.dragImage = element.cloneNode(true);
-        this.dragImage.style.position = 'absolute';
-        this.dragImage.style.pointerEvents = 'none';
-        this.dragImage.style.opacity = '0.8';
-        this.dragImage.style.zIndex = '1000';
-        this.dragImage.style.transform = 'rotate(5deg)';
+        this.dragImage.style.cssText = `
+            position: fixed;
+            pointer-events: none;
+            opacity: 0.9;
+            z-index: 10000;
+            transform: scale(1.1) rotate(5deg);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            border-color: #667eea;
+            background: white;
+        `;
         this.dragImage.classList.add('drag-image');
+        this.dragImage.classList.remove('dragging');
 
         document.body.appendChild(this.dragImage);
 
-        // Position the drag image
-        this.updateDragImagePosition();
+        // Position the drag image at initial mouse position
+        if (event) {
+            this.updateDragImagePosition(event);
+        }
+        
+        // Use a transparent pixel as the native drag image
+        const canvas = document.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        event.dataTransfer.setDragImage(canvas, 0, 0);
     }
 
-    updateDragImagePosition(e = null) {
+    updateDragImagePosition(e) {
         if (!this.dragImage) return;
 
-        const mouseX = e ? e.clientX : 0;
-        const mouseY = e ? e.clientY : 0;
+        const x = e.clientX - 20;
+        const y = e.clientY - 20;
+        
+        this.dragImage.style.left = `${x}px`;
+        this.dragImage.style.top = `${y}px`;
+    }
 
-        this.dragImage.style.left = `${mouseX - 20}px`;
-        this.dragImage.style.top = `${mouseY - 20}px`;
+    removeDragImage() {
+        if (this.dragImage && this.dragImage.parentNode) {
+            this.dragImage.parentNode.removeChild(this.dragImage);
+        }
+        this.dragImage = null;
     }
 
     registerDropZone(element, callbacks) {
@@ -133,6 +165,7 @@ class DragDropManager {
         // Check if drop is valid
         const isValid = this.validateDrop(dropZone);
 
+        dropZone.element.classList.add('drop-zone');
         dropZone.element.classList.toggle('drop-valid', isValid);
         dropZone.element.classList.toggle('drop-invalid', !isValid);
 
@@ -143,6 +176,7 @@ class DragDropManager {
 
     handleDrop(e, dropZone) {
         e.preventDefault();
+        e.stopPropagation();
 
         dropZone.element.classList.remove('drop-zone', 'drop-valid', 'drop-invalid');
 
@@ -172,13 +206,17 @@ class DragDropManager {
         if (!this.draggedElement) return false;
 
         try {
-            const data = JSON.parse(this.draggedElement.dataset.symbolType ?
-                JSON.stringify({
-                    type: this.draggedElement.dataset.symbolType,
-                    value: this.draggedElement.dataset.symbolValue,
-                    category: this.draggedElement.dataset.symbolCategory
-                }) : '{}'
-            );
+            const symbolType = this.draggedElement.dataset.symbolType;
+            const symbolValue = this.draggedElement.dataset.symbolValue;
+            const symbolCategory = this.draggedElement.dataset.symbolCategory;
+
+            if (!symbolType || !symbolValue) return false;
+
+            const data = {
+                type: symbolType,
+                value: symbolValue,
+                category: symbolCategory
+            };
 
             // Basic validation - can be enhanced based on drop zone type
             return dropZone.callbacks.validateDrop ?
@@ -197,7 +235,7 @@ class DragDropManager {
 
     resetDropZones() {
         this.dropZones.forEach(dropZone => {
-            dropZone.element.className = dropZone.originalClasses;
+            dropZone.element.classList.remove('drop-zone', 'drop-valid', 'drop-invalid');
         });
     }
 
@@ -205,15 +243,25 @@ class DragDropManager {
     createVisualFeedback(element, type = 'success') {
         const feedback = document.createElement('div');
         feedback.className = `drop-feedback drop-feedback-${type}`;
-        feedback.style.position = 'absolute';
-        feedback.style.pointerEvents = 'none';
-        feedback.style.zIndex = '999';
+        feedback.style.cssText = `
+            position: absolute;
+            pointer-events: none;
+            z-index: 999;
+            border-radius: 8px;
+            animation: feedback-flash 0.5s ease-out;
+        `;
 
         const rect = element.getBoundingClientRect();
         feedback.style.left = `${rect.left}px`;
         feedback.style.top = `${rect.top}px`;
         feedback.style.width = `${rect.width}px`;
         feedback.style.height = `${rect.height}px`;
+
+        if (type === 'success') {
+            feedback.style.boxShadow = '0 0 20px rgba(40, 167, 69, 0.5)';
+        } else {
+            feedback.style.boxShadow = '0 0 20px rgba(220, 53, 69, 0.5)';
+        }
 
         document.body.appendChild(feedback);
 
@@ -234,24 +282,45 @@ class DragDropManager {
     }
 }
 
+// Add feedback animation styles
+const dragDropStyles = `
+@keyframes feedback-flash {
+    0% { opacity: 1; }
+    100% { opacity: 0; }
+}
+`;
+
 // Initialize drag-drop manager
 let dragDropManager;
 document.addEventListener('DOMContentLoaded', () => {
+    // Inject styles
+    if (!document.querySelector('style[data-dragdrop-styles]')) {
+        const style = document.createElement('style');
+        style.setAttribute('data-dragdrop-styles', 'true');
+        style.textContent = dragDropStyles;
+        document.head.appendChild(style);
+    }
+
     dragDropManager = new DragDropManager();
 
-    // Register canvas as drop zone
-    if (equationCanvas) {
-        dragDropManager.registerDropZone(
-            document.getElementById('equation-canvas'),
-            {
-                validateDrop: (data) => {
-                    // Basic validation - accept all for now
-                    return true;
-                },
-                onDrop: (e, dropZone, data) => {
-                    equationCanvas.addSymbol(data);
+    // Register canvas as drop zone (after a short delay to ensure canvas is initialized)
+    setTimeout(() => {
+        const canvasElement = document.getElementById('equation-canvas');
+        if (canvasElement && typeof equationCanvas !== 'undefined') {
+            dragDropManager.registerDropZone(
+                canvasElement,
+                {
+                    validateDrop: (data) => {
+                        // Accept symbols, operators, and functions
+                        return ['symbol', 'operator', 'function'].includes(data.type);
+                    },
+                    onDrop: (e, dropZone, data) => {
+                        // The canvas handles the drop through its own event listeners
+                        // This is just for visual feedback
+                        dragDropManager.createVisualFeedback(dropZone.element, 'success');
+                    }
                 }
-            }
-        );
-    }
+            );
+        }
+    }, 100);
 });
