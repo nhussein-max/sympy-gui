@@ -62,6 +62,18 @@ class ApiClient {
         return this.makeRequest('/api/equations/validate', 'POST', { equation });
     }
 
+    async solveEquation(equation, solveFor = null, substitutions = null) {
+        const payload = { equation };
+        // solveFor should be an array of variable names
+        if (solveFor && solveFor.length > 0) {
+            payload.solve_for = Array.isArray(solveFor) ? solveFor : [solveFor];
+        }
+        if (substitutions && Object.keys(substitutions).length > 0) {
+            payload.substitutions = substitutions;
+        }
+        return this.makeRequest('/api/equations/solve', 'POST', payload);
+    }
+
     // Function operations
     async defineFunction(name, arguments_, expression) {
         return this.makeRequest('/api/functions/define', 'POST', {

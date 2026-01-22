@@ -153,7 +153,7 @@ class MathRenderer {
         }
     }
 
-    showError(element, message) {
+    showError(element, message, persistent = false) {
         if (!element) return;
 
         const errorDiv = document.createElement('div');
@@ -161,17 +161,28 @@ class MathRenderer {
         errorDiv.innerHTML = `
             <span class="error-icon">⚠️</span>
             <span class="error-text">${message}</span>
+            ${persistent ? '<button class="error-close-btn" title="Dismiss">×</button>' : ''}
         `;
 
         element.innerHTML = '';
         element.appendChild(errorDiv);
 
-        // Auto-hide after 5 seconds
-        setTimeout(() => {
-            if (errorDiv.parentNode) {
-                errorDiv.remove();
+        // Add close button handler for persistent errors
+        if (persistent) {
+            const closeBtn = errorDiv.querySelector('.error-close-btn');
+            if (closeBtn) {
+                closeBtn.addEventListener('click', () => {
+                    errorDiv.remove();
+                });
             }
-        }, 5000);
+        } else {
+            // Auto-hide after 5 seconds for non-persistent errors
+            setTimeout(() => {
+                if (errorDiv.parentNode) {
+                    errorDiv.remove();
+                }
+            }, 5000);
+        }
     }
 
     clearError(element) {
@@ -282,17 +293,43 @@ const rendererStyles = `
 
 .error-message {
     display: flex;
-    align-items: center;
-    padding: 10px;
+    align-items: flex-start;
+    padding: 12px 15px;
     background-color: #f8d7da;
     border: 1px solid #f5c6cb;
-    border-radius: 4px;
+    border-radius: 8px;
     color: #721c24;
+    position: relative;
 }
 
 .error-icon {
     margin-right: 10px;
     font-size: 16px;
+    flex-shrink: 0;
+}
+
+.error-text {
+    flex: 1;
+    line-height: 1.4;
+}
+
+.error-close-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: none;
+    border: none;
+    font-size: 18px;
+    color: #721c24;
+    cursor: pointer;
+    padding: 0 5px;
+    line-height: 1;
+    opacity: 0.7;
+    transition: opacity 0.2s;
+}
+
+.error-close-btn:hover {
+    opacity: 1;
 }
 
 .variable {

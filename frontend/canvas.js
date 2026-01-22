@@ -18,6 +18,13 @@ class EquationCanvas {
         this.hoveredBlockId = null; // For hover-based targeting during drag
         this.hoveredPlaceholderId = null; // For hover-based placeholder targeting
         this.isDraggingOver = false; // Track if we're dragging over the canvas
+        
+        // Context menu and special modes
+        this.contextMenu = null;
+        this.replaceMode = false;
+        this.replaceTargetId = null;
+        this.swapMode = false;
+        this.swapSourceId = null;
 
         this.init();
     }
@@ -38,6 +45,336 @@ class EquationCanvas {
         
         // Double-click to edit number blocks
         this.container.addEventListener('dblclick', (e) => this.handleDoubleClick(e));
+        
+        // Right-click context menu
+        this.container.addEventListener('contextmenu', (e) => this.handleContextMenu(e));
+        
+        // Click anywhere to cancel modes
+        document.addEventListener('click', (e) => this.handleDocumentClick(e));
+    }
+
+    /**
+     * Handle document clicks to cancel modes
+     */
+    handleDocumentClick(e) {
+        // Don't cancel if clicking on the context menu itself
+        if (this.contextMenu && this.contextMenu.contains(e.target)) {
+            return;
+        }
+        
+        // Hide context menu
+        this.hideContextMenu();
+        
+        // Cancel swap mode if clicking outside swap targets
+        if (this.swapMode) {
+            const block = e.target.closest('.equation-block');
+            if (!block || !block.classList.contains('swap-candidate')) {
+                this.cancelSwapMode();
+            }
+        }
+    }
+
+    /**
+     * Handle right-click context menu
+     */
+    handleContextMenu(e) {
+        const block = e.target.closest('.equation-block');
+        if (!block || block.classList.contains('equation-block-placeholder')) {
+            return;
+        }
+        
+        e.preventDefault();
+        this.showContextMenu(block, e.clientX, e.clientY);
+    }
+
+    /**
+     * Show context menu for a block
+     */
+    showContextMenu(block, x, y) {
+        this.hideContextMenu();
+        
+        const nodeId = block.dataset.nodeId;
+        const node = this.findNodeById(this.equation, nodeId);
+        if (!node) return;
+        
+        const menu = document.createElement('div');
+        menu.className = 'equation-context-menu';
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
+        
+        // Replace option (only for operators and functions)
+        if (node.type === NodeType.OPERATOR || node.type === NodeType.FUNCTION) {
+            const replaceItem = document.createElement('div');
+            replaceItem.className = 'context-menu-item';
+            replaceItem.innerHTML = '🔄 Replace Block';
+            replaceItem.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.enterReplaceMode(nodeId, node.type);
+                this.hideContextMenu();
+            });
+            menu.appendChild(replaceItem);
+        }
+        
+        // Swap option
+        const swapItem = document.createElement('div');
+        swapItem.className = 'context-menu-item';
+        swapItem.innerHTML = '↔️ Swap With...';
+        swapItem.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.enterSwapMode(nodeId);
+            this.hideContextMenu();
+        });
+        menu.appendChild(swapItem);
+        
+        // Remove option
+        const removeItem = document.createElement('div');
+        removeItem.className = 'context-menu-item context-menu-item-danger';
+        removeItem.innerHTML = '❌ Remove';
+        removeItem.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.removeNodeById(nodeId);
+            this.hideContextMenu();
+        });
+        menu.appendChild(removeItem);
+        
+        document.body.appendChild(menu);
+        this.contextMenu = menu;
+        
+        // Adjust position if menu goes off screen
+        const rect = menu.getBoundingClientRect();
+        if (rect.right > window.innerWidth) {
+            menu.style.left = (x - rect.width) + 'px';
+        }
+        if (rect.bottom > window.innerHeight) {
+            menu.style.top = (y - rect.height) + 'px';
+        }
+    }
+
+    /**
+     * Hide context menu
+     */
+    hideContextMenu() {
+        if (this.contextMenu) {
+            this.contextMenu.remove();
+            this.contextMenu = null;
+        }
+    }
+
+    /**
+     * Enter replace mode - user will select from palette
+     */
+    enterReplaceMode(nodeId, nodeType) {
+        this.replaceMode = true;
+        this.replaceTargetId = nodeId;
+        this.replaceTargetType = nodeType;
+        
+        // Highlight the block being replaced
+        const block = this.container.querySelector(`[data-node-id="${nodeId}"]`);
+        if (block) {
+            block.classList.add('replace-active');
+        }
+        
+        // Show instruction
+        this.showModeIndicator('Replace Mode: Click an operator or function from the palette to replace. Click canvas to cancel.');
+        
+        // Highlight compatible palette items
+        this.highlightCompatiblePaletteItems(nodeType);
+    }
+
+    /**
+     * Cancel replace mode
+     */
+    cancelReplaceMode() {
+        this.replaceMode = false;
+        this.replaceTargetId = null;
+        this.replaceTargetType = null;
+        
+        // Remove highlights
+        this.container.querySelectorAll('.replace-active').forEach(el => {
+            el.classList.remove('replace-active');
+        });
+        
+        this.hideModeIndicator();
+        this.unhighlightPaletteItems();
+    }
+
+    /**
+     * Enter swap mode - user will click another block
+     */
+    enterSwapMode(nodeId) {
+        this.swapMode = true;
+        this.swapSourceId = nodeId;
+        
+        // Highlight the source block
+        const sourceBlock = this.container.querySelector(`[data-node-id="${nodeId}"]`);
+        if (sourceBlock) {
+            sourceBlock.classList.add('swap-source');
+        }
+        
+        // Highlight all other swappable blocks
+        this.container.querySelectorAll('.equation-block').forEach(block => {
+            if (block.dataset.nodeId !== nodeId && 
+                !block.classList.contains('equation-block-placeholder')) {
+                block.classList.add('swap-candidate');
+            }
+        });
+        
+        this.showModeIndicator('Swap Mode: Click another block to swap with. Click canvas to cancel.');
+    }
+
+    /**
+     * Cancel swap mode
+     */
+    cancelSwapMode() {
+        this.swapMode = false;
+        this.swapSourceId = null;
+        
+        // Remove highlights
+        this.container.querySelectorAll('.swap-source, .swap-candidate').forEach(el => {
+            el.classList.remove('swap-source', 'swap-candidate');
+        });
+        
+        this.hideModeIndicator();
+    }
+
+    /**
+     * Perform swap between two blocks
+     */
+    performSwap(targetNodeId) {
+        if (!this.swapSourceId || this.swapSourceId === targetNodeId) {
+            this.cancelSwapMode();
+            return;
+        }
+        
+        this.swapBlocks(this.swapSourceId, targetNodeId);
+        this.cancelSwapMode();
+    }
+
+    /**
+     * Show mode indicator
+     */
+    showModeIndicator(message) {
+        this.hideModeIndicator();
+        
+        const indicator = document.createElement('div');
+        indicator.className = 'mode-indicator';
+        indicator.innerHTML = `
+            <span class="mode-message">${message}</span>
+            <button class="mode-cancel-btn">Cancel</button>
+        `;
+        indicator.querySelector('.mode-cancel-btn').addEventListener('click', () => {
+            this.cancelReplaceMode();
+            this.cancelSwapMode();
+        });
+        
+        this.container.parentElement.insertBefore(indicator, this.container);
+    }
+
+    /**
+     * Hide mode indicator
+     */
+    hideModeIndicator() {
+        const indicator = document.querySelector('.mode-indicator');
+        if (indicator) {
+            indicator.remove();
+        }
+    }
+
+    /**
+     * Highlight compatible palette items for replacement
+     */
+    highlightCompatiblePaletteItems(nodeType) {
+        const palette = document.querySelector('.symbol-palette');
+        if (!palette) return;
+        
+        // Get the current node to determine its parameter count
+        const currentNode = this.findNodeById(this.equation, this.replaceTargetId);
+        const currentChildCount = currentNode ? (currentNode.children ? currentNode.children.length : 1) : 0;
+        
+        palette.querySelectorAll('.symbol-item').forEach(item => {
+            const itemType = item.dataset.symbolType;
+            const itemValue = item.dataset.symbolValue;
+            
+            let isCompatible = false;
+            
+            if (nodeType === NodeType.OPERATOR && itemType === 'operator') {
+                // For operators, check if parameter count matches
+                // Binary operators: +, -, *, /, ^, =
+                const binaryOps = ['+', '-', '*', '/', '^', '=', '÷', '×'];
+                const itemIsBinary = binaryOps.includes(itemValue);
+                const currentIsBinary = currentChildCount === 2;
+                
+                // Allow replacing binary with binary
+                if (itemIsBinary && currentIsBinary) {
+                    isCompatible = true;
+                }
+                // Allow replacing unary with unary
+                if (!itemIsBinary && currentChildCount === 1) {
+                    isCompatible = true;
+                }
+            } else if (nodeType === NodeType.FUNCTION && itemType === 'function') {
+                // All single-argument functions are compatible with each other
+                // Functions like sin, cos, tan, log, ln, sqrt, exp, abs all take 1 argument
+                isCompatible = true;
+            }
+            
+            if (isCompatible) {
+                item.classList.add('palette-compatible');
+            } else {
+                item.classList.add('palette-incompatible');
+            }
+        });
+    }
+
+    /**
+     * Remove palette item highlighting
+     */
+    unhighlightPaletteItems() {
+        const palette = document.querySelector('.symbol-palette');
+        if (!palette) return;
+        
+        palette.querySelectorAll('.symbol-item').forEach(item => {
+            item.classList.remove('palette-compatible', 'palette-incompatible');
+        });
+    }
+
+    /**
+     * Handle palette item click during replace mode
+     */
+    handleReplaceModeClick(symbolData) {
+        if (!this.replaceMode || !this.replaceTargetId) return false;
+        
+        const node = this.findNodeById(this.equation, this.replaceTargetId);
+        if (!node) {
+            this.cancelReplaceMode();
+            return false;
+        }
+        
+        let success = false;
+        
+        if (node.type === NodeType.OPERATOR && symbolData.type === 'operator') {
+            success = this.replaceOperator(this.replaceTargetId, symbolData.value);
+        } else if (node.type === NodeType.FUNCTION && symbolData.type === 'function') {
+            const funcValue = symbolData.value === '√' ? 'sqrt' : symbolData.value;
+            success = this.replaceFunction(this.replaceTargetId, funcValue);
+        }
+        
+        this.cancelReplaceMode();
+        return success;
+    }
+
+    /**
+     * Check if currently in replace mode
+     */
+    isInReplaceMode() {
+        return this.replaceMode;
+    }
+
+    /**
+     * Check if currently in swap mode  
+     */
+    isInSwapMode() {
+        return this.swapMode;
     }
 
     handleDoubleClick(e) {
@@ -146,6 +483,16 @@ class EquationCanvas {
         });
     }
 
+    /**
+     * Clear swap-related highlights (called on drag leave)
+     */
+    clearSwapTarget() {
+        // Cancel swap mode if active
+        if (this.swapMode) {
+            this.cancelSwapMode();
+        }
+    }
+
     handleDrop(e) {
         e.preventDefault();
         this.removeDropClasses();
@@ -156,12 +503,105 @@ class EquationCanvas {
         this.clearHoverTarget();
 
         try {
-            const symbolData = JSON.parse(e.dataTransfer.getData('application/json'));
+            const jsonData = e.dataTransfer.getData('application/json');
+            if (!jsonData) {
+                return;
+            }
+            const symbolData = JSON.parse(jsonData);
             this.addSymbol(symbolData, targetBlockId, targetPlaceholderId);
         } catch (error) {
             console.error('Error handling drop:', error);
             this.showError('Invalid symbol dropped');
         }
+    }
+
+    /**
+     * Swap two blocks in the equation tree
+     */
+    swapBlocks(blockId1, blockId2) {
+        if (!this.equation || blockId1 === blockId2) return;
+
+        // Check if either block is the root - can't swap the root with something else
+        if (this.equation.nodeId === blockId1 || this.equation.nodeId === blockId2) {
+            console.log('Cannot swap root node');
+            return;
+        }
+
+        // Find parent info for both nodes
+        const parentInfo1 = this.findParentAndIndex(this.equation, blockId1);
+        const parentInfo2 = this.findParentAndIndex(this.equation, blockId2);
+
+        if (!parentInfo1 || !parentInfo2) {
+            console.error('Could not find parent info for swap', { blockId1, blockId2, parentInfo1, parentInfo2 });
+            return;
+        }
+
+        // Get the actual nodes (need to clone them to avoid reference issues)
+        const node1 = this.findNodeById(this.equation, blockId1);
+        const node2 = this.findNodeById(this.equation, blockId2);
+
+        if (!node1 || !node2) {
+            console.error('Could not find nodes for swap');
+            return;
+        }
+
+        // Perform the swap
+        if (parentInfo1.parent === parentInfo2.parent && parentInfo1.childKey === parentInfo2.childKey) {
+            // Both are in the same array (e.g., operator children)
+            const arr = parentInfo1.parent[parentInfo1.childKey];
+            if (Array.isArray(arr)) {
+                const temp = arr[parentInfo1.index];
+                arr[parentInfo1.index] = arr[parentInfo2.index];
+                arr[parentInfo2.index] = temp;
+            }
+        } else {
+            // Different parents or different child keys
+            // Clone nodes to avoid reference issues during swap
+            const node1Clone = this.cloneEquation(node1);
+            const node2Clone = this.cloneEquation(node2);
+            
+            if (Array.isArray(parentInfo1.parent[parentInfo1.childKey])) {
+                parentInfo1.parent[parentInfo1.childKey][parentInfo1.index] = node2Clone;
+            } else {
+                parentInfo1.parent[parentInfo1.childKey] = node2Clone;
+            }
+
+            if (Array.isArray(parentInfo2.parent[parentInfo2.childKey])) {
+                parentInfo2.parent[parentInfo2.childKey][parentInfo2.index] = node1Clone;
+            } else {
+                parentInfo2.parent[parentInfo2.childKey] = node1Clone;
+            }
+        }
+
+        this.saveToHistory();
+        this.updateDisplay();
+    }
+
+    /**
+     * Find the parent node and index of a child node in the equation tree
+     * Returns { parent, childKey, index } or null if not found
+     */
+    findParentAndIndex(root, targetNodeId) {
+        if (!root || !root.children) return null;
+
+        // Check direct children first
+        for (let i = 0; i < root.children.length; i++) {
+            const child = root.children[i];
+            if (child && child.nodeId === targetNodeId) {
+                return { parent: root, childKey: 'children', index: i };
+            }
+        }
+
+        // Recursively search in children
+        for (let i = 0; i < root.children.length; i++) {
+            const child = root.children[i];
+            if (child) {
+                const found = this.findParentAndIndex(child, targetNodeId);
+                if (found) return found;
+            }
+        }
+
+        return null;
     }
 
     handleClick(e) {
@@ -219,15 +659,29 @@ class EquationCanvas {
             return;
         }
         
-        // Handle block selection (for choosing where to apply operations)
+        // Handle block clicks
         const block = e.target.closest('.equation-block');
         if (block && !block.classList.contains('equation-block-placeholder')) {
+            // If in swap mode, perform the swap
+            if (this.swapMode && block.classList.contains('swap-candidate')) {
+                e.stopPropagation();
+                this.performSwap(block.dataset.nodeId);
+                return;
+            }
+            
+            // Normal block selection
             this.selectBlock(block);
             return;
         }
 
-        // Clicked elsewhere - clear selection
+        // Clicked elsewhere - clear selection and cancel modes
         this.clearSelection();
+        if (this.replaceMode) {
+            this.cancelReplaceMode();
+        }
+        if (this.swapMode) {
+            this.cancelSwapMode();
+        }
     }
 
     selectBlock(element) {
@@ -528,6 +982,34 @@ class EquationCanvas {
             return this.addSymbolToSelectedBlock(targetBlockId, value);
         }
 
+        return false;
+    }
+
+    /**
+     * Replace an operator's value (e.g., + to -)
+     */
+    replaceOperator(nodeId, newOperator) {
+        const node = this.findNodeById(this.equation, nodeId);
+        if (node && node.type === NodeType.OPERATOR) {
+            node.value = newOperator;
+            this.saveToHistory();
+            this.updateDisplay();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Replace a function's name (e.g., sin to cos)
+     */
+    replaceFunction(nodeId, newFuncName) {
+        const node = this.findNodeById(this.equation, nodeId);
+        if (node && node.type === NodeType.FUNCTION) {
+            node.value = newFuncName;
+            this.saveToHistory();
+            this.updateDisplay();
+            return true;
+        }
         return false;
     }
 
@@ -1218,4 +1700,6 @@ class EquationCanvas {
 let equationCanvas;
 document.addEventListener('DOMContentLoaded', () => {
     equationCanvas = new EquationCanvas('equation-canvas', 'equation-display');
+    // Make it globally accessible for cross-component communication
+    window.equationCanvas = equationCanvas;
 });

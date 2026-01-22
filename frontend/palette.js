@@ -229,6 +229,39 @@ class SymbolPalette {
         this.container.addEventListener('dragover', (e) => {
             e.preventDefault();
         });
+
+        // Click event for replace mode
+        this.container.addEventListener('click', (e) => {
+            const symbolItem = e.target.closest('.symbol-item');
+            if (symbolItem) {
+                this.handleSymbolClick(e, symbolItem);
+            }
+        });
+    }
+
+    /**
+     * Handle click on symbol (for replace mode)
+     */
+    handleSymbolClick(e, symbolItem) {
+        // Check if canvas is in replace mode
+        if (window.equationCanvas && window.equationCanvas.isInReplaceMode()) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            // Don't process if item is incompatible
+            if (symbolItem.classList.contains('palette-incompatible')) {
+                return;
+            }
+            
+            const symbolData = {
+                type: symbolItem.dataset.symbolType,
+                value: symbolItem.dataset.symbolValue,
+                category: symbolItem.dataset.symbolCategory
+            };
+            
+            // Perform the replacement
+            window.equationCanvas.handleReplaceModeClick(symbolData);
+        }
     }
 
     handleDragStart(e) {

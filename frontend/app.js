@@ -8,6 +8,7 @@ class SymPyApp {
         this.variables = new Set();
         this.results = {};
         this.connectionStatusElement = null;
+        this.savedEquations = [];  // Array of saved equations
 
         this.init();
     }
@@ -16,6 +17,7 @@ class SymPyApp {
         this.createConnectionStatusIndicator();
         this.attachEventListeners();
         this.testApiConnection();
+        this.loadSavedEquationsFromStorage();
     }
 
     createConnectionStatusIndicator() {
@@ -50,12 +52,20 @@ class SymPyApp {
         document.getElementById('clear-canvas')?.addEventListener('click', () => this.clearCanvas());
         document.getElementById('undo')?.addEventListener('click', () => this.undo());
         document.getElementById('redo')?.addEventListener('click', () => this.redo());
-        document.getElementById('evaluate')?.addEventListener('click', () => this.evaluateEquation());
-        document.getElementById('simplify')?.addEventListener('click', () => this.simplifyEquation());
         document.getElementById('generate-code')?.addEventListener('click', () => this.showCodeModal());
+        
+        // Save equation button
+        document.getElementById('save-equation')?.addEventListener('click', () => this.saveCurrentEquation());
 
-        // Variable input
-        document.getElementById('update-variables')?.addEventListener('click', () => this.updateVariables());
+        // Tab buttons
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => this.switchToTab(btn.dataset.tab));
+        });
+
+        // Tab action buttons
+        document.getElementById('run-evaluate')?.addEventListener('click', () => this.evaluateEquation());
+        document.getElementById('run-simplify')?.addEventListener('click', () => this.simplifyEquation());
+        document.getElementById('run-solve')?.addEventListener('click', () => this.solveEquation());
 
         // Code modal buttons
         document.getElementById('code-modal-close')?.addEventListener('click', () => this.hideCodeModal());
@@ -69,8 +79,301 @@ class SymPyApp {
             }
         });
 
+        // Help modal - with direct binding
+        const helpBtn = document.getElementById('help-btn');
+        const helpModal = document.getElementById('help-modal');
+        const helpModalClose = document.getElementById('help-modal-close');
+        
+        if (helpBtn) {
+            helpBtn.onclick = () => this.showHelpModal();
+        }
+        if (helpModalClose) {
+            helpModalClose.onclick = () => this.hideHelpModal();
+        }
+        if (helpModal) {
+            helpModal.onclick = (e) => {
+                if (e.target === helpModal) {
+                    this.hideHelpModal();
+                }
+            };
+        }
+
+        // Solution modal - with direct binding
+        const solutionModal = document.getElementById('solution-modal');
+        const solutionModalClose = document.getElementById('solution-modal-close');
+        
+        if (solutionModalClose) {
+            solutionModalClose.onclick = () => this.hideSolutionModal();
+        }
+        if (solutionModal) {
+            solutionModal.onclick = (e) => {
+                if (e.target === solutionModal) {
+                    this.hideSolutionModal();
+                }
+            };
+        }
+
         // Keyboard shortcuts
         document.addEventListener('keydown', (e) => this.handleKeyboard(e));
+    }
+
+    /**
+     * Show a modal by ID
+     */
+    showModal(modalId) {
+        const modal = document.getElementById(modalId);
+        if (modal) {
+            modal.classList.remove('hidden');
+            modal.style.display = 'flex';
+        }
+    }
+
+    /**
+     * Hide a modal by ID
+     */
+    hideModal(modalId) {
+        const modal = document.getElementById(modalId);
+        if (modal) {
+            modal.classList.add('hidden');
+            modal.style.display = 'none';
+        }
+    }
+
+    /**
+     * Show help modal
+     */
+    showHelpModal() {
+        this.showModal('help-modal');
+    }
+
+    /**
+     * Hide help modal
+     */
+    hideHelpModal() {
+        this.hideModal('help-modal');
+    }
+
+    /**
+     * Show solution details in modal
+     */
+    showSolutionModal(solutionHtml, title = 'Solution Details') {
+        const modal = document.getElementById('solution-modal');
+        const body = document.getElementById('solution-modal-body');
+        const header = modal?.querySelector('.modal-header h3');
+        
+        if (body) {
+            body.innerHTML = `<div class="solution-full">${solutionHtml}</div>`;
+        }
+        if (header) {
+            header.textContent = title;
+        }
+        
+        this.showModal('solution-modal');
+        
+        // Trigger MathJax rendering
+        if (window.MathJax && body) {
+            window.MathJax.typesetPromise([body]).catch(err => {
+                console.error('MathJax rendering error:', err);
+            });
+        }
+    }
+
+    /**
+     * Hide solution modal
+     */
+    hideSolutionModal() {
+        this.hideModal('solution-modal');
+    }
+
+    /**
+     * Switch to a results tab
+     */
+    switchToTab(tabName) {
+        // Update tab buttons
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.tab === tabName);
+        });
+        
+        // Update tab content
+        document.querySelectorAll('.tab-content').forEach(content => {
+            content.classList.toggle('active', content.id === `tab-${tabName}`);
+        });
+        
+        // Prepare the tab content
+        this.prepareTab(tabName);
+    }
+
+    /**
+     * Prepare tab content based on current equation
+     */
+    async prepareTab(tabName) {
+        if (!equationCanvas || equationCanvas.isEmpty()) {
+            return;
+        }
+
+        const equation = equationCanvas.getEquation();
+        if (!equation) return;
+
+        // Check connection
+        if (!api.getConnectionStatus()) {
+            this.showStatus('Not connected to backend. Please wait for connection.', 'error');
+            return;
+        }
+
+        try {
+            // Get variables from the equation
+            const response = await api.convertEquation(equation.toJSON());
+            
+            if (response.success && response.data.variables) {
+                const variables = response.data.variables;
+                this.currentVariables = variables;
+
+                if (tabName === 'evaluate') {
+                    this.prepareEvaluateTab(variables);
+                } else if (tabName === 'solve') {
+                    // Check if equation has equality by trying to solve
+                    await this.prepareSolveTab(equation, variables);
+                }
+            }
+        } catch (error) {
+            console.error('Error preparing tab:', error);
+        }
+    }
+
+    /**
+     * Prepare the Evaluate tab
+     */
+    prepareEvaluateTab(variables) {
+        const container = document.getElementById('variable-inputs');
+        container.innerHTML = '';
+
+        if (!variables || variables.length === 0) {
+            container.innerHTML = '<p class="hint-text">No variables in expression</p>';
+            return;
+        }
+
+        variables.forEach(variable => {
+            const inputDiv = document.createElement('div');
+            inputDiv.className = 'variable-input-item';
+
+            const label = document.createElement('label');
+            label.textContent = variable + ' =';
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.dataset.variable = variable;
+            input.placeholder = `Value for ${variable}`;
+
+            inputDiv.appendChild(label);
+            inputDiv.appendChild(input);
+            container.appendChild(inputDiv);
+        });
+    }
+
+    /**
+     * Prepare the Solve tab
+     */
+    async prepareSolveTab(equation, variables) {
+        const noEqualityWarning = document.getElementById('solve-no-equality');
+        const solveOptions = document.getElementById('solve-options');
+        const checkboxContainer = document.getElementById('solve-for-checkboxes');
+        const substitutionContainer = document.getElementById('substitution-inputs');
+        
+        // Check if equation has equality by trying to solve
+        try {
+            const response = await api.solveEquation(equation.toJSON(), [], {});
+            
+            if (response.success && response.data) {
+                const hasEquality = response.data.has_equality;
+                
+                if (!hasEquality) {
+                    noEqualityWarning.style.display = 'flex';
+                    solveOptions.style.display = 'none';
+                    return;
+                }
+                
+                noEqualityWarning.style.display = 'none';
+                solveOptions.style.display = 'block';
+                
+                // Build checkboxes for variables to solve for
+                checkboxContainer.innerHTML = '';
+                variables.forEach(variable => {
+                    const checkboxDiv = document.createElement('div');
+                    checkboxDiv.className = 'checkbox-item';
+                    
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.id = `solve-for-${variable}`;
+                    checkbox.value = variable;
+                    checkbox.checked = true; // Default to solving for all
+                    checkbox.addEventListener('change', () => this.updateSolveSubstitutions());
+                    
+                    const label = document.createElement('label');
+                    label.htmlFor = `solve-for-${variable}`;
+                    label.textContent = variable;
+                    
+                    // Make the entire container clickable
+                    checkboxDiv.addEventListener('click', (e) => {
+                        if (e.target !== checkbox) {
+                            checkbox.checked = !checkbox.checked;
+                            checkbox.dispatchEvent(new Event('change'));
+                        }
+                    });
+                    
+                    checkboxDiv.appendChild(checkbox);
+                    checkboxDiv.appendChild(label);
+                    checkboxContainer.appendChild(checkboxDiv);
+                });
+                
+                this.updateSolveSubstitutions();
+            }
+        } catch (error) {
+            console.error('Error checking equation:', error);
+            noEqualityWarning.style.display = 'flex';
+            solveOptions.style.display = 'none';
+        }
+    }
+
+    /**
+     * Update substitution inputs based on which variables are selected for solving
+     */
+    updateSolveSubstitutions() {
+        const container = document.getElementById('substitution-inputs');
+        container.innerHTML = '';
+        
+        if (!this.currentVariables) return;
+        
+        // Get variables that are checked for solving
+        const solvingFor = [];
+        document.querySelectorAll('#solve-for-checkboxes input[type="checkbox"]:checked').forEach(cb => {
+            solvingFor.push(cb.value);
+        });
+        
+        // Variables not being solved for can have substitutions
+        const canSubstitute = this.currentVariables.filter(v => !solvingFor.includes(v));
+        
+        if (canSubstitute.length === 0) {
+            container.innerHTML = '<p class="hint-text">No other variables to substitute</p>';
+            return;
+        }
+        
+        canSubstitute.forEach(variable => {
+            const inputDiv = document.createElement('div');
+            inputDiv.className = 'substitution-input-item';
+
+            const label = document.createElement('label');
+            label.textContent = variable + ' =';
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.dataset.variable = variable;
+            input.placeholder = `Value (optional)`;
+            input.className = 'substitution-input';
+
+            inputDiv.appendChild(label);
+            inputDiv.appendChild(input);
+            container.appendChild(inputDiv);
+        });
     }
 
     async testApiConnection() {
@@ -137,12 +440,14 @@ class SymPyApp {
         const equation = equationCanvas.getEquation();
         if (!equation) return;
 
+        const resultContainer = document.getElementById('evaluate-result');
+
         try {
             // Show loading
-            mathRenderer.showLoading(document.getElementById('evaluation-result'), 'Evaluating...');
+            mathRenderer.showLoading(resultContainer, 'Evaluating...');
 
-            // Get variable values
-            const variables = this.getVariableValues();
+            // Get variable values from the evaluate tab inputs
+            const variables = this.getEvaluateVariables();
 
             // Send to backend
             const response = await api.evaluateEquation(equation.toJSON(), variables);
@@ -151,15 +456,8 @@ class SymPyApp {
                 const result = response.data;
                 this.results.evaluation = result;
 
-                // Update displays
-                mathRenderer.renderResult(document.getElementById('evaluation-result'), result, 'latex');
-                mathRenderer.renderVariables(document.getElementById('variables-list'), result.variables || []);
-
-                // Show variable inputs if there are variables
-                if (result.variables && result.variables.length > 0) {
-                    mathRenderer.renderVariableInputs(document.getElementById('variable-inputs'), result.variables);
-                }
-
+                // Render result
+                this.renderEvaluateResult(resultContainer, result);
                 this.showStatus('Equation evaluated successfully', 'success');
 
             } else {
@@ -168,10 +466,73 @@ class SymPyApp {
 
         } catch (error) {
             console.error('Evaluation error:', error);
-            mathRenderer.showError(document.getElementById('evaluation-result'), error.message);
+            mathRenderer.showError(resultContainer, error.message);
             this.showStatus('Evaluation failed: ' + error.message, 'error');
-        } finally {
-            mathRenderer.hideLoading(document.getElementById('evaluation-result'));
+        }
+    }
+
+    /**
+     * Get variable values from the evaluate tab inputs
+     */
+    getEvaluateVariables() {
+        const inputs = document.querySelectorAll('#variable-inputs input');
+        const variables = {};
+
+        inputs.forEach(input => {
+            const varName = input.dataset.variable;
+            const value = input.value.trim();
+
+            if (value) {
+                const numValue = parseFloat(value);
+                variables[varName] = isNaN(numValue) ? value : numValue;
+            }
+        });
+
+        return variables;
+    }
+
+    /**
+     * Render evaluation result
+     */
+    renderEvaluateResult(container, result) {
+        container.innerHTML = '';
+        
+        const resultDiv = document.createElement('div');
+        resultDiv.className = 'result-content';
+        
+        // Show the result label
+        let labelText = 'Result:';
+        if (result.variables && result.variables.length > 0) {
+            labelText = 'Simplified:';
+        }
+        
+        if (result.latex_result) {
+            resultDiv.innerHTML = `
+                <div class="result-label">${labelText}</div>
+                <div class="result-latex">\\(${result.latex_result}\\)</div>
+            `;
+        } else {
+            resultDiv.innerHTML = `
+                <div class="result-label">${labelText}</div>
+                <div class="result-text">${result.result}</div>
+            `;
+        }
+        
+        // Show remaining variables if any
+        if (result.variables && result.variables.length > 0) {
+            const varsNote = document.createElement('div');
+            varsNote.className = 'remaining-vars-note';
+            varsNote.innerHTML = `<em>Remaining variables: ${result.variables.join(', ')}</em>`;
+            resultDiv.appendChild(varsNote);
+        }
+        
+        container.appendChild(resultDiv);
+        
+        // Trigger MathJax rendering
+        if (window.MathJax) {
+            window.MathJax.typesetPromise([container]).catch(err => {
+                console.error('MathJax rendering error:', err);
+            });
         }
     }
 
@@ -190,9 +551,11 @@ class SymPyApp {
         const equation = equationCanvas.getEquation();
         if (!equation) return;
 
+        const resultContainer = document.getElementById('simplify-result');
+
         try {
             // Show loading
-            mathRenderer.showLoading(document.getElementById('evaluation-result'), 'Simplifying...');
+            mathRenderer.showLoading(resultContainer, 'Simplifying...');
 
             // Send to backend
             const response = await api.simplifyEquation(equation.toJSON());
@@ -201,9 +564,8 @@ class SymPyApp {
                 const result = response.data;
                 this.results.simplification = result;
 
-                // Update displays
-                mathRenderer.renderResult(document.getElementById('evaluation-result'), result, 'latex');
-
+                // Render result
+                this.renderSimplifyResult(resultContainer, result);
                 this.showStatus('Equation simplified successfully', 'success');
 
             } else {
@@ -212,46 +574,278 @@ class SymPyApp {
 
         } catch (error) {
             console.error('Simplification error:', error);
-            mathRenderer.showError(document.getElementById('evaluation-result'), error.message);
+            mathRenderer.showError(resultContainer, error.message);
             this.showStatus('Simplification failed: ' + error.message, 'error');
-        } finally {
-            mathRenderer.hideLoading(document.getElementById('evaluation-result'));
         }
     }
 
-    getVariableValues() {
-        const inputs = document.querySelectorAll('#variable-inputs input');
-        const variables = {};
+    /**
+     * Render simplification result
+     */
+    renderSimplifyResult(container, result) {
+        container.innerHTML = '';
+        
+        const resultDiv = document.createElement('div');
+        resultDiv.className = 'result-content';
+        
+        if (result.latex_result) {
+            resultDiv.innerHTML = `
+                <div class="result-label">Simplified:</div>
+                <div class="result-latex">\\(${result.latex_result}\\)</div>
+            `;
+        } else {
+            resultDiv.innerHTML = `
+                <div class="result-label">Simplified:</div>
+                <div class="result-text">${result.result}</div>
+            `;
+        }
+        
+        container.appendChild(resultDiv);
+        
+        // Trigger MathJax rendering
+        if (window.MathJax) {
+            window.MathJax.typesetPromise([container]).catch(err => {
+                console.error('MathJax rendering error:', err);
+            });
+        }
+    }
+
+    /**
+     * Get substitution values from the solve tab UI
+     */
+    getSolveSubstitutions() {
+        const inputs = document.querySelectorAll('#substitution-inputs .substitution-input');
+        const substitutions = {};
 
         inputs.forEach(input => {
             const varName = input.dataset.variable;
             const value = input.value.trim();
 
             if (value) {
-                // Try to parse as number, otherwise keep as string
                 const numValue = parseFloat(value);
-                variables[varName] = isNaN(numValue) ? value : numValue;
+                substitutions[varName] = isNaN(numValue) ? value : numValue;
             }
         });
 
-        return variables;
+        return substitutions;
     }
 
-    updateVariables() {
-        // Re-evaluate with new variable values
-        if (!equationCanvas.isEmpty()) {
-            this.evaluateEquation();
+    /**
+     * Get selected variables to solve for
+     */
+    getSelectedSolveFor() {
+        const selected = [];
+        document.querySelectorAll('#solve-for-checkboxes input[type="checkbox"]:checked').forEach(cb => {
+            selected.push(cb.value);
+        });
+        return selected;
+    }
+
+    /**
+     * Solve the equation
+     */
+    async solveEquation() {
+        if (!equationCanvas || equationCanvas.isEmpty()) {
+            this.showStatus('No equation to solve', 'error');
+            return;
+        }
+
+        // Check connection first
+        if (!api.getConnectionStatus()) {
+            this.showStatus('Not connected to backend. Please wait for connection.', 'error');
+            return;
+        }
+
+        const equation = equationCanvas.getEquation();
+        if (!equation) return;
+
+        const resultContainer = document.getElementById('solve-result');
+        
+        // Clear any previous error
+        mathRenderer.clearError(resultContainer);
+
+        try {
+            mathRenderer.showLoading(resultContainer, 'Solving equation...');
+
+            // Get solve options
+            const solveFor = this.getSelectedSolveFor();
+            const substitutions = this.getSolveSubstitutions();
+
+            // Send to backend
+            const response = await api.solveEquation(equation.toJSON(), solveFor, substitutions);
+
+            if (response.success) {
+                const result = response.data;
+                this.results.solve = result;
+
+                // Handle case where equation doesn't have equality
+                if (!result.has_equality) {
+                    document.getElementById('solve-no-equality').style.display = 'flex';
+                    document.getElementById('solve-options').style.display = 'none';
+                    resultContainer.innerHTML = '';
+                    this.showStatus(result.message, 'warning');
+                    return;
+                }
+
+                // Render the solutions
+                this.renderSolveResults(resultContainer, result);
+                
+                if (result.has_solutions) {
+                    this.showStatus(`Found ${result.solutions.length} solution(s)`, 'success');
+                } else {
+                    this.showStatus(result.message || 'No solutions found', 'warning');
+                }
+            } else {
+                throw new Error(response.error || 'Solve failed');
+            }
+        } catch (error) {
+            console.error('Solve error:', error);
+            // Use persistent error that requires manual dismissal
+            mathRenderer.showError(resultContainer, error.message, true);
+            this.showStatus('Solve failed', 'error');
+        }
+    }
+
+    /**
+     * Render solve results in the UI
+     */
+    renderSolveResults(container, result) {
+        container.innerHTML = '';
+
+        // Create header
+        const header = document.createElement('div');
+        header.className = 'solve-header';
+        
+        if (result.original_latex) {
+            header.innerHTML = `<div class="original-equation">\\(${result.original_latex}\\)</div>`;
+        }
+        
+        const solveForStr = result.solved_for.join(', ');
+        header.innerHTML += `<div class="solved-for">Solving for: <strong>${solveForStr}</strong></div>`;
+        
+        if (result.message) {
+            header.innerHTML += `<div class="solve-message">${result.message}</div>`;
+        }
+        
+        container.appendChild(header);
+
+        // Create solutions list
+        if (result.has_solutions && result.solutions.length > 0) {
+            const solutionsList = document.createElement('div');
+            solutionsList.className = 'solutions-list';
+
+            result.solutions.forEach((sol, index) => {
+                const solutionDiv = document.createElement('div');
+                solutionDiv.className = 'solution-item';
+
+                // Show solution label for multiple solutions
+                if (result.solutions.length > 1) {
+                    const solutionLabel = document.createElement('div');
+                    solutionLabel.className = 'solution-label';
+                    solutionLabel.textContent = `Solution ${index + 1}:`;
+                    solutionDiv.appendChild(solutionLabel);
+                }
+
+                // Display each variable's value
+                for (const varName of Object.keys(sol.values)) {
+                    const varValueDiv = document.createElement('div');
+                    varValueDiv.className = 'solution-variable clickable-solution';
+                    
+                    const latexVal = sol.latex_values && sol.latex_values[varName];
+                    const displayLatex = latexVal ? `${varName} = ${latexVal}` : null;
+                    const displayText = `${varName} = ${sol.values[varName]}`;
+                    
+                    if (latexVal) {
+                        varValueDiv.innerHTML = `<span class="var-name">${varName}</span> = <span class="solution-value">\\(${latexVal}\\)</span>`;
+                    } else {
+                        varValueDiv.innerHTML = `<span class="var-name">${varName}</span> = <span class="solution-value">${sol.values[varName]}</span>`;
+                    }
+                    
+                    // Add numerical approximation if available
+                    let numApprox = '';
+                    if (sol.numerical_values && sol.numerical_values[varName] !== undefined) {
+                        numApprox = ` ≈ ${sol.numerical_values[varName]}`;
+                        const numSpan = document.createElement('span');
+                        numSpan.className = 'numerical-approx';
+                        numSpan.textContent = numApprox;
+                        varValueDiv.appendChild(numSpan);
+                    }
+                    
+                    // Add click handler to show full solution
+                    varValueDiv.addEventListener('click', () => {
+                        const fullHtml = displayLatex 
+                            ? `\\(${displayLatex}\\)${numApprox ? `<br><span class="numerical-approx">${numApprox}</span>` : ''}`
+                            : `${displayText}${numApprox}`;
+                        this.showSolutionModal(fullHtml, `Solution for ${varName}`);
+                    });
+                    
+                    // Add click hint
+                    varValueDiv.title = 'Click to see full solution';
+                    
+                    solutionDiv.appendChild(varValueDiv);
+                }
+
+                solutionsList.appendChild(solutionDiv);
+            });
+
+            container.appendChild(solutionsList);
+        } else {
+            const noSolutions = document.createElement('div');
+            noSolutions.className = 'no-solutions';
+            noSolutions.textContent = result.message || 'No solutions found';
+            container.appendChild(noSolutions);
+        }
+
+        // Show remaining variables if it's a symbolic solution
+        if (result.is_symbolic && result.remaining_variables && result.remaining_variables.length > 0) {
+            const symbolicNote = document.createElement('div');
+            symbolicNote.className = 'symbolic-note';
+            symbolicNote.innerHTML = `<em>Note: Solution is in terms of: ${result.remaining_variables.join(', ')}</em>`;
+            container.appendChild(symbolicNote);
+        }
+
+        // Trigger MathJax rendering
+        if (window.MathJax) {
+            window.MathJax.typesetPromise([container]).catch(err => {
+                console.error('MathJax rendering error:', err);
+            });
         }
     }
 
     clearResults() {
-        // Clear all result displays
+        // Clear expression preview
         document.getElementById('sympy-code').textContent = '';
-        document.getElementById('evaluation-result').innerHTML = '';
-        document.getElementById('variables-list').innerHTML = '';
-        document.getElementById('variable-inputs').innerHTML = '';
+        
+        // Clear all tab results
+        const evaluateResult = document.getElementById('evaluate-result');
+        if (evaluateResult) evaluateResult.innerHTML = '';
+        
+        const simplifyResult = document.getElementById('simplify-result');
+        if (simplifyResult) simplifyResult.innerHTML = '';
+        
+        const solveResult = document.getElementById('solve-result');
+        if (solveResult) solveResult.innerHTML = '';
+        
+        // Clear variable inputs
+        const variableInputs = document.getElementById('variable-inputs');
+        if (variableInputs) variableInputs.innerHTML = '';
+        
+        // Clear solve options
+        const solveCheckboxes = document.getElementById('solve-for-checkboxes');
+        if (solveCheckboxes) solveCheckboxes.innerHTML = '';
+        
+        const substitutionInputs = document.getElementById('substitution-inputs');
+        if (substitutionInputs) substitutionInputs.innerHTML = '';
+        
+        // Reset solve panel state
+        const noEqualityWarning = document.getElementById('solve-no-equality');
+        if (noEqualityWarning) noEqualityWarning.style.display = 'none';
+        
+        const solveOptions = document.getElementById('solve-options');
+        if (solveOptions) solveOptions.style.display = 'block';
 
         this.results = {};
+        this.currentVariables = [];
     }
 
     updateUI() {
@@ -612,6 +1206,169 @@ class SymPyApp {
 
         this.showStatus('Code downloaded as sympy_equation.py', 'success');
         this.hideCodeModal();
+    }
+
+    // ==================== SAVED EQUATIONS ====================
+
+    /**
+     * Load saved equations from localStorage
+     */
+    loadSavedEquationsFromStorage() {
+        try {
+            const saved = localStorage.getItem('sympy-saved-equations');
+            if (saved) {
+                this.savedEquations = JSON.parse(saved);
+            }
+        } catch (e) {
+            console.error('Failed to load saved equations:', e);
+            this.savedEquations = [];
+        }
+        this.renderSavedEquations();
+    }
+
+    /**
+     * Save equations to localStorage
+     */
+    saveSavedEquationsToStorage() {
+        try {
+            localStorage.setItem('sympy-saved-equations', JSON.stringify(this.savedEquations));
+        } catch (e) {
+            console.error('Failed to save equations to storage:', e);
+        }
+    }
+
+    /**
+     * Save the current equation
+     */
+    saveCurrentEquation() {
+        if (!equationCanvas || equationCanvas.isEmpty()) {
+            this.showStatus('No equation to save', 'warning');
+            return;
+        }
+
+        const equation = equationCanvas.getEquation();
+        if (!equation) return;
+
+        // Check for placeholders
+        if (equation.hasPlaceholders && equation.hasPlaceholders()) {
+            this.showStatus('Fill all empty slots before saving', 'warning');
+            return;
+        }
+
+        // Create saved equation object
+        const savedEquation = {
+            id: 'eq_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+            data: equation.toJSON(),
+            preview: equation.toString(),
+            latex: equation.toLatex ? equation.toLatex() : null,
+            timestamp: Date.now()
+        };
+
+        // Add to saved equations (most recent first)
+        this.savedEquations.unshift(savedEquation);
+
+        // Limit to 20 saved equations
+        if (this.savedEquations.length > 20) {
+            this.savedEquations = this.savedEquations.slice(0, 20);
+        }
+
+        this.saveSavedEquationsToStorage();
+        this.renderSavedEquations();
+        this.showStatus('Equation saved!', 'success');
+    }
+
+    /**
+     * Load a saved equation into the canvas
+     */
+    loadSavedEquation(equationId) {
+        const saved = this.savedEquations.find(eq => eq.id === equationId);
+        if (!saved) {
+            this.showStatus('Equation not found', 'error');
+            return;
+        }
+
+        try {
+            equationCanvas.importEquation(saved.data);
+            this.showStatus('Equation loaded!', 'success');
+        } catch (e) {
+            console.error('Failed to load equation:', e);
+            this.showStatus('Failed to load equation', 'error');
+        }
+    }
+
+    /**
+     * Delete a saved equation
+     */
+    deleteSavedEquation(equationId) {
+        this.savedEquations = this.savedEquations.filter(eq => eq.id !== equationId);
+        this.saveSavedEquationsToStorage();
+        this.renderSavedEquations();
+        this.showStatus('Equation deleted', 'info');
+    }
+
+    /**
+     * Render the saved equations list
+     */
+    renderSavedEquations() {
+        const container = document.getElementById('saved-equations-list');
+        if (!container) return;
+
+        if (this.savedEquations.length === 0) {
+            container.innerHTML = '<p class="no-saved-equations">No saved equations yet</p>';
+            return;
+        }
+
+        container.innerHTML = '';
+        
+        this.savedEquations.forEach(eq => {
+            const item = document.createElement('div');
+            item.className = 'saved-equation-item';
+            item.dataset.equationId = eq.id;
+
+            const preview = document.createElement('div');
+            preview.className = 'saved-equation-preview';
+            if (eq.latex) {
+                preview.innerHTML = `\\(${eq.latex}\\)`;
+            } else {
+                preview.textContent = eq.preview || 'Equation';
+            }
+
+            const actions = document.createElement('div');
+            actions.className = 'saved-equation-actions';
+
+            const loadBtn = document.createElement('button');
+            loadBtn.className = 'saved-equation-btn load-btn';
+            loadBtn.textContent = 'Load';
+            loadBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.loadSavedEquation(eq.id);
+            });
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'saved-equation-btn delete-btn';
+            deleteBtn.textContent = '×';
+            deleteBtn.title = 'Delete';
+            deleteBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.deleteSavedEquation(eq.id);
+            });
+
+            actions.appendChild(loadBtn);
+            actions.appendChild(deleteBtn);
+            item.appendChild(preview);
+            item.appendChild(actions);
+            container.appendChild(item);
+
+            // Also make clicking anywhere on the item load the equation
+            item.addEventListener('click', () => this.loadSavedEquation(eq.id));
+        });
+
+        // Trigger MathJax rendering
+        if (window.MathJax) {
+            window.MathJax.typesetPromise([container]).catch(err => {
+                console.error('MathJax rendering error:', err);
+            });
+        }
     }
 }
 

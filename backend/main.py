@@ -6,7 +6,8 @@ from typing import Dict, Any
 
 from models import (
     EquationRequest, EvaluateRequest, FunctionDefinition,
-    ApiResponse, ValidationResponse, SympyCodeResponse, EvaluationResult
+    ApiResponse, ValidationResponse, SympyCodeResponse, EvaluationResult,
+    SolveRequest
 )
 from equation_parser import EquationParser
 from sympy_evaluator import SympyEvaluator
@@ -71,6 +72,27 @@ async def validate_equation(request: EquationRequest):
     try:
         validation = parser.validate_equation(request.equation)
         return ApiResponse(success=True, data=validation.dict())
+    except Exception as e:
+        return ApiResponse(success=False, error=str(e))
+
+
+@app.post("/api/equations/solve", response_model=ApiResponse)
+async def solve_equation(request: SolveRequest):
+    """
+    Solve an equation for specified variable(s).
+    
+    - Equation MUST contain an equality (=) operator.
+    - Specify `solve_for` as a list of variable names to solve for.
+    - If not specified, solves for all variables in the equation.
+    - Use `substitutions` to provide values for other variables before solving.
+    """
+    try:
+        result = evaluator.solve_equation(
+            request.equation, 
+            request.solve_for, 
+            request.substitutions
+        )
+        return ApiResponse(success=True, data=result.dict())
     except Exception as e:
         return ApiResponse(success=False, error=str(e))
 

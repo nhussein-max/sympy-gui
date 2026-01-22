@@ -38,13 +38,14 @@
 
             <!-- Equation Canvas -->
             <div class="canvas-section">
-                <h2>Equation Canvas</h2>
+                <div class="canvas-header">
+                    <h2>Equation Canvas</h2>
+                    <button id="help-btn" class="help-btn" title="How to build equations">?</button>
+                </div>
                 <div class="canvas-toolbar">
                     <button id="clear-canvas" class="btn">Clear</button>
                     <button id="undo" class="btn" disabled>Undo</button>
                     <button id="redo" class="btn" disabled>Redo</button>
-                    <button id="evaluate" class="btn btn-primary">Evaluate</button>
-                    <button id="simplify" class="btn">Simplify</button>
                     <button id="generate-code" class="btn btn-code">Generate Code</button>
                 </div>
                 <div id="equation-canvas" class="equation-canvas">
@@ -53,50 +54,87 @@
                         <span class="canvas-placeholder-text">Drop symbols here to build an equation</span>
                     </div>
                 </div>
-                <div class="canvas-help">
-                    <p><strong>How to build equations:</strong></p>
-                    <ul>
-                        <li>Drag <strong>123</strong> to type any number, or <strong>abc</strong> to type any variable</li>
-                        <li><strong>Hover over any block</strong> while dragging to target it (blue glow) → drop to apply</li>
-                        <li>Drag to an empty slot <strong>□</strong> to fill it directly</li>
-                        <li>Hover and click <strong>×</strong> to remove a block (keeps inner content)</li>
-                        <li><strong>Double-click</strong> any symbol to edit it</li>
-                        <li>Click <strong>Generate Code</strong> to export as Python file</li>
-                    </ul>
+
+                <!-- Saved Equations History -->
+                <div class="saved-equations-section">
+                    <div class="saved-equations-header">
+                        <h3>Saved Equations</h3>
+                        <button id="save-equation" class="btn btn-small">Save Current</button>
+                    </div>
+                    <div id="saved-equations-list" class="saved-equations-list">
+                        <p class="no-saved-equations">No saved equations yet</p>
+                    </div>
                 </div>
             </div>
 
             <!-- Results Panel -->
             <div class="results-section">
                 <h2>Results</h2>
-                <div id="results-panel" class="results-panel">
-                    <div class="result-item">
-                        <label>Expression:</label>
-                        <pre id="sympy-code"></pre>
-                    </div>
-                    <div class="result-item">
-                        <label>Result:</label>
-                        <div id="evaluation-result"></div>
-                    </div>
-                    <div class="result-item">
-                        <label>Variables:</label>
-                        <div id="variables-list"></div>
-                    </div>
+                
+                <!-- Expression Preview -->
+                <div class="expression-preview">
+                    <label>Expression:</label>
+                    <pre id="sympy-code"></pre>
                 </div>
 
-                <!-- Variable Input -->
-                <div class="variable-input">
-                    <h3>Variable Values</h3>
-                    <div id="variable-inputs"></div>
-                    <button id="update-variables" class="btn">Update Values</button>
+                <!-- Tabs -->
+                <div class="results-tabs">
+                    <button class="tab-btn active" data-tab="evaluate">Evaluate</button>
+                    <button class="tab-btn" data-tab="simplify">Simplify</button>
+                    <button class="tab-btn" data-tab="solve">Solve</button>
+                </div>
+
+                <!-- Tab Content: Evaluate -->
+                <div id="tab-evaluate" class="tab-content active">
+                    <div class="tab-description">
+                        Substitute values for variables and compute the result.
+                    </div>
+                    <div class="variable-inputs-section">
+                        <label>Variable Values:</label>
+                        <div id="variable-inputs"></div>
+                    </div>
+                    <button id="run-evaluate" class="btn btn-primary">Evaluate</button>
+                    <div id="evaluate-result" class="result-display"></div>
+                </div>
+
+                <!-- Tab Content: Simplify -->
+                <div id="tab-simplify" class="tab-content">
+                    <div class="tab-description">
+                        Apply algebraic simplifications to the expression.
+                    </div>
+                    <button id="run-simplify" class="btn btn-primary">Simplify</button>
+                    <div id="simplify-result" class="result-display"></div>
+                </div>
+
+                <!-- Tab Content: Solve -->
+                <div id="tab-solve" class="tab-content">
+                    <div class="tab-description">
+                        Solve the equation for selected variable(s). <strong>Requires an equality (=)</strong>.
+                    </div>
+                    <div id="solve-no-equality" class="solve-warning" style="display: none;">
+                        <span class="warning-icon">⚠️</span>
+                        <span>Cannot solve: Add an equality (=) to create an equation.</span>
+                    </div>
+                    <div id="solve-options" class="solve-options">
+                        <div class="solve-for-section">
+                            <label>Solve for (select one or more):</label>
+                            <div id="solve-for-checkboxes" class="checkbox-group"></div>
+                        </div>
+                        <div class="substitutions-section">
+                            <label>Substitute values (optional):</label>
+                            <div id="substitution-inputs"></div>
+                        </div>
+                        <button id="run-solve" class="btn btn-primary">Find Solutions</button>
+                    </div>
+                    <div id="solve-result" class="result-display"></div>
                 </div>
             </div>
         </div>
 
         <!-- Function Manager Modal (hidden by default) -->
-        <div id="function-modal" class="modal">
+        <div id="function-modal" class="modal hidden" style="display: none;">
             <div class="modal-content">
-                <span class="close">&times;</span>
+                <button class="modal-close close" id="function-modal-close">✕</button>
                 <h2>Define Function</h2>
                 <form id="function-form">
                     <div class="form-group">
@@ -119,9 +157,9 @@
         </div>
 
         <!-- Code Generation Modal -->
-        <div id="code-modal" class="modal">
+        <div id="code-modal" class="modal hidden" style="display: none;">
             <div class="modal-content code-modal-content">
-                <span class="close" id="code-modal-close">&times;</span>
+                <button class="modal-close" id="code-modal-close">✕</button>
                 <h2>Generated SymPy Code</h2>
                 <div class="code-preview-container">
                     <pre id="code-preview" class="code-preview"></pre>
@@ -130,6 +168,39 @@
                     <button id="copy-code" class="btn">📋 Copy to Clipboard</button>
                     <button id="download-code" class="btn btn-primary">⬇️ Download as .py</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Help Modal -->
+    <div id="help-modal" class="modal hidden" style="display: none;">
+        <div class="modal-content help-modal-content">
+            <button class="modal-close" id="help-modal-close">✕</button>
+            <div class="modal-header">
+                <h3>How to Build Equations</h3>
+            </div>
+            <div class="modal-body">
+                <ul class="help-list">
+                    <li>Drag <strong>123</strong> to type any number, or <strong>abc</strong> to type any variable</li>
+                    <li><strong>Hover over any block</strong> while dragging to target it (blue glow) → drop to apply</li>
+                    <li>Drag to an empty slot <strong>□</strong> to fill it directly</li>
+                    <li>Hover and click <strong>×</strong> to remove a block (keeps inner content)</li>
+                    <li><strong>Double-click</strong> any symbol to edit it</li>
+                    <li><strong>Right-click</strong> a block for options: Swap, Replace, or Remove</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- Solution Detail Modal -->
+    <div id="solution-modal" class="modal hidden" style="display: none;">
+        <div class="modal-content solution-modal-content">
+            <button class="modal-close" id="solution-modal-close">✕</button>
+            <div class="modal-header">
+                <h3>Solution Details</h3>
+            </div>
+            <div class="modal-body" id="solution-modal-body">
+                <!-- Solution content will be inserted here -->
             </div>
         </div>
     </div>

@@ -13,12 +13,16 @@ class EquationParser:
             '*': '*',
             '/': '/',
             '^': '**',
-            '=': ' == ',
             '≠': ' != ',
             '<': ' < ',
             '>': ' > ',
             '≤': ' <= ',
             '≥': ' >= '
+        }
+        
+        # Relational operators that need special handling (use SymPy Eq, etc.)
+        self.relational_operators = {
+            '=': 'Eq'
         }
 
         self.functions = {
@@ -153,6 +157,16 @@ class EquationParser:
         """Parse operator node"""
         if not node.children or len(node.children) < 1:
             raise ValueError(f"Operator {node.value} has no children")
+
+        # Handle relational operators specially (use SymPy Eq, etc.)
+        if node.value in self.relational_operators:
+            if len(node.children) != 2:
+                raise ValueError(f"Relational operator {node.value} must have exactly 2 children")
+            
+            left_code = self._parse_node(node.children[0], variables)
+            right_code = self._parse_node(node.children[1], variables)
+            rel_func = self.relational_operators[node.value]
+            return f"{rel_func}({left_code}, {right_code})"
 
         if node.value in self.operators:
             op = self.operators[node.value]

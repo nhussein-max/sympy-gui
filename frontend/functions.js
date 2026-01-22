@@ -6,7 +6,7 @@ class FunctionManager {
     constructor() {
         this.modal = document.getElementById('function-modal');
         this.form = document.getElementById('function-form');
-        this.closeBtn = document.querySelector('.close');
+        this.closeBtn = document.getElementById('function-modal-close');
         this.functionCanvas = null; // Will be initialized when modal opens
 
         this.init();
@@ -61,7 +61,10 @@ class FunctionManager {
     }
 
     closeModal() {
-        this.modal.style.display = 'none';
+        if (this.modal) {
+            this.modal.style.display = 'none';
+            this.modal.classList.add('hidden');
+        }
         this.resetForm();
     }
 

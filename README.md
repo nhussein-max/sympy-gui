@@ -7,6 +7,7 @@ A web-based graphical user interface for building and evaluating mathematical eq
 - **Drag-and-Drop Equation Builder**: Visual equation construction with intuitive symbol palette
 - **LaTeX Rendering**: Beautiful mathematical notation display using MathJax
 - **SymPy Integration**: Powerful symbolic mathematics evaluation and simplification
+- **Equation Solving**: Solve equations for variables with support for single-variable, multi-variable, and symbolic solutions
 - **Real-time Feedback**: Instant visual feedback during equation building
 - **User-Defined Functions**: Create and manage custom mathematical functions
 - **Algebra & Trigonometry**: Support for algebraic and trigonometric operations
@@ -87,6 +88,30 @@ sympy-gui/
 2. **Enter variable values** if your equation contains variables (x, y, z, etc.)
 3. **View results** in LaTeX format with symbolic or numerical output
 
+### Solving Equations
+
+1. **Click the "Solve" tab** in the Results panel
+2. **Select variables** to solve for using checkboxes (you can select multiple)
+3. **Optionally substitute values** for other variables before solving
+4. **Click "Find Solutions"** to compute all solutions
+
+**Requirements:**
+- Equations **must contain an equality (=)** to be solvable
+- Expressions without equality will show a warning
+
+**What you can solve:**
+
+- **Single-variable equations**: `x² = 4` → Solutions: x = -2, x = 2
+- **Multi-variable equations**: `x + y = 10` → Solve for x: x = 10 - y
+- **Solve for multiple variables**: Select multiple variables to solve for simultaneously
+- **Equations with substitutions**: `x + y = 10` with y = 3 → x = 7
+
+**Solution types:**
+
+- **Numerical solutions**: Exact values (e.g., x = 5, x = -2)
+- **Symbolic solutions**: Expressed in terms of other variables (e.g., x = 10 - y)
+- **Complex solutions**: Complex numbers shown when applicable (e.g., x = ±i)
+
 ### User-Defined Functions
 
 1. **Press Ctrl+F** to open the function definition modal
@@ -110,9 +135,50 @@ The backend provides the following REST API endpoints:
 - `POST /api/equations/evaluate` - Execute equation with variable values
 - `POST /api/equations/simplify` - Apply algebraic simplifications
 - `POST /api/equations/validate` - Check equation syntax validity
+- `POST /api/equations/solve` - Solve equation for specified variable
 - `POST /api/functions/define` - Create user-defined functions
 - `GET /api/functions/list` - Get available functions
 - `DELETE /api/functions/{name}` - Delete a user-defined function
+
+### Solve Endpoint Details
+
+```http
+POST /api/equations/solve
+Content-Type: application/json
+
+{
+  "equation": { ... },           // Required: Equation tree structure (must contain equality)
+  "solve_for": ["x", "y"],       // Optional: List of variables to solve for
+  "substitutions": {"z": 3}      // Optional: Values to substitute for other variables
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "solved_for": ["x"],
+    "solutions": [
+      {
+        "values": {"x": "7"},
+        "latex_values": {"x": "7"},
+        "numerical_values": {"x": 7.0}
+      }
+    ],
+    "has_solutions": true,
+    "is_symbolic": false,
+    "remaining_variables": [],
+    "all_variables": ["x", "y"],
+    "has_equality": true,
+    "original_equation": "Eq(x + y, 10)",
+    "original_latex": "x + y = 10",
+    "message": "Found 1 solution(s)"
+  }
+}
+```
+
+**Note:** If the equation doesn't contain an equality operator, `has_equality` will be `false` and solving will not be attempted.
 
 ## Technical Details
 
